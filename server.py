@@ -308,6 +308,10 @@ class Game:
                 "index": self.current,
                 "total": len(self.quiz["perguntas"]),
                 "tempo": tempo,
+                # instante de término no relógio do servidor (epoch ms): os
+                # clientes (host e jogador) derivam o tempo restante daqui, então
+                # exibem o mesmo número independentemente da latência de cada um.
+                "deadline": int((time.time() + tempo) * 1000),
                 "pergunta": q["pergunta"],
             }
             # host e jogador recebem o texto das opções (jogador também lê no celular)
@@ -572,7 +576,12 @@ async def ws_host(ws: WebSocket):
             except json.JSONDecodeError:
                 continue
             action = msg.get("type")
-            if action == "qr":
+            if action == "ping":
+                # sincronização de relógio: devolve o eco e o tempo do servidor
+                await game._safe_send(
+                    ws, {"type": "pong", "t0": msg.get("t0"), "server": int(time.time() * 1000)}
+                )
+            elif action == "qr":
                 # o navegador do host informa o endereço de entrada que está usando;
                 # devolvemos o QR já renderizado em SVG.
                 url = str(msg.get("url", "")).strip()
@@ -612,7 +621,12 @@ async def ws_play(ws: WebSocket):
                 continue
             action = msg.get("type")
 
-            if action == "join" and player is None:
+            if action == "ping":
+                # sincronização de relógio (ver ws_host)
+                await game._safe_send(
+                    ws, {"type": "pong", "t0": msg.get("t0"), "server": int(time.time() * 1000)}
+                )
+            elif action == "join" and player is None:
                 player = await game.add_player(msg.get("nickname", ""), ws)
                 if player is None:
                     await game._safe_send(
